@@ -138,12 +138,38 @@ def sync_alpaca() -> int:
     return n
 
 
+def refresh_usd_eur(max_age_s: int = 600, fetch=None) -> float | None:
+    """Real EUR per USD for the Alpaca (dollar) account. IBKR gives a USD exchange rate only when the account holds dollars; a
+    euro-only account never does, so `fx.usd_eur` stayed at the fallback constant 1/1.12 for weeks (the portal showed 0.8929 from
+    14/11 to 11/12/2026) and the dollar leg was converted at a fixed rate. Yahoo EURUSD=X, at most every `max_age_s`; never fatal."""
+    last = db.runtime_get("fx.usd_eur_ts")
+    now = dt.datetime.now(dt.timezone.utc)
+    if last and (now - dt.datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() < max_age_s:
+        return None
+    try:
+        if fetch is None:
+            import urllib.request
+            req = urllib.request.Request("https://query1.finance.yahoo.com/v8/finance/chart/EURUSD=X?interval=1d&range=1d",
+                                         headers={"User-Agent": "Mozilla/5.0"})
+            eurusd = float(json.loads(urllib.request.urlopen(req, timeout=15).read())["chart"]["result"][0]["meta"]["regularMarketPrice"])
+        else:
+            eurusd = float(fetch())
+        if not 0.5 < eurusd < 2.0:
+            return None                                              # a bad tick never replaces the rate
+        db.runtime_set("fx.usd_eur", 1.0 / eurusd)
+        db.runtime_set("fx.usd_eur_ts", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        return 1.0 / eurusd
+    except Exception:
+        return None
+
+
 def sync_alpaca_throttled(seconds: int = 60) -> int:
     last = db.runtime_get("blotter.last_sync")
     now = dt.datetime.now(dt.timezone.utc)
     if last and (now - dt.datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() < seconds:
         return 0
     db.runtime_set("blotter.last_sync", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    refresh_usd_eur()
     return sync_alpaca()
 
 

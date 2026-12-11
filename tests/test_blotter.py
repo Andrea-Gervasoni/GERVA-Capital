@@ -147,3 +147,14 @@ def test_total_keeps_ibkr_when_tws_is_off(firm_env):
     prev = db.runtime_get("ibkr.live")
     db.runtime_set("ibkr.live", dict(prev, errore="TimeoutError", errore_ts="2026-11-07T21:00:00Z"))
     assert blotter.totals()["ibkr"]["nav_eur"] == 975000.0
+
+
+def test_usd_eur_comes_from_the_market_not_from_the_fallback_constant(firm_env):
+    """11/12/2026: an all-euro IBKR account never gives a USD rate, so the portal kept converting the dollar leg at 1/1.12 for weeks."""
+    assert B.usd_eur() == pytest.approx(1 / 1.12)                      # nothing stored yet: the fallback
+    r = B.refresh_usd_eur(fetch=lambda: 1.0870)
+    assert r == pytest.approx(1 / 1.0870) and B.usd_eur() == pytest.approx(1 / 1.0870)
+    assert B.refresh_usd_eur(fetch=lambda: 1.2000) is None             # inside the 10-minute window: no new fetch
+    db.runtime_set("fx.usd_eur_ts", "2020-01-01T00:00:00Z")
+    assert B.refresh_usd_eur(fetch=lambda: 9.0) is None and B.usd_eur() == pytest.approx(1 / 1.0870)   # an absurd tick never replaces it
+    assert B.refresh_usd_eur(fetch=lambda: 1.0900) == pytest.approx(1 / 1.0900)
