@@ -93,6 +93,7 @@ def sync_alpaca() -> int:
     """Aggiorna i fill degli ordini inviati (prezzo e quantita' veri) e fotografa conto e posizioni."""
     if not V.keys_ok():
         return 0
+    refresh_usd_eur()                                    # the heartbeat calls this directly, not only the portal's throttled wrapper
     n = 0
     try:
         acc = V.account()
@@ -169,7 +170,6 @@ def sync_alpaca_throttled(seconds: int = 60) -> int:
     if last and (now - dt.datetime.fromisoformat(last.replace("Z", "+00:00"))).total_seconds() < seconds:
         return 0
     db.runtime_set("blotter.last_sync", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
-    refresh_usd_eur()
     return sync_alpaca()
 
 
